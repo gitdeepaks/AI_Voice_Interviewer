@@ -6,9 +6,9 @@ Snapshot taken on Day 0 (2026-11-15), on branch `add-question-bank`. It compares
 
 | Area | Today | Gap | Fixed on |
 | --- | --- | --- | --- |
-| Security | The agent is public. `app/interview.tsx` starts the session with `process.env.NEXT_PUBLIC_AGENT_ID!`, so the agent id is in the client bundle and anyone can open calls on your account. | Make the agent private. Add `POST /api/conversation-token` (server-only `ELEVENLABS_API_KEY`). Remove `NEXT_PUBLIC_AGENT_ID`. There are no API routes yet. | Day 2 |
-| Cost | No sign-in, no limits, no max call length. | Clerk, 3 sessions per user per day, Upstash token bucket returning 429 + `Retry-After`, and a 10-minute max duration on the agent. | Day 3 |
-| Data | Nothing is stored. | Prisma + Neon (pooled `DATABASE_URL`, direct `DIRECT_URL`), the `interview_sessions` / `transcripts` / `feedback` models, and migrations. | Day 4 |
+| Security | The agent is public. `app/interview.tsx` starts the session with `process.env.NEXT_PUBLIC_AGENT_ID!`, so the agent id is in the client bundle and anyone can open calls on your account. | Make the agent private. Add `POST /api/conversation-token` (server-only `ELEVENLABS_API_KEY`). Remove `NEXT_PUBLIC_AGENT_ID`. There are no API routes yet. | Day 2 (done) |
+| Cost | No sign-in, no limits, no max call length. | Clerk, 3 sessions per user per day, Upstash token bucket returning 429 + `Retry-After`, and a 10-minute max duration on the agent. | Day 2 (done, except the agent's max duration, which is a dashboard setting) |
+| Data | Nothing is stored. | Prisma + Neon (pooled `DATABASE_URL`, direct `DIRECT_URL`), the `interview_sessions` / `transcripts` / `feedback` models, and migrations. | Day 2 (`interview_sessions` done); Days 5–6 (`transcripts`, `feedback`) |
 | Value | The only feedback is the agent's spoken summary at the end (step 6 of the prompt). Nothing is written down or scored. | A post-call scored report per question against `goodAnswerCovers`, and a `/sessions/[id]` page. | Day 6 |
 | Reliability | `start()` doesn't catch errors: if the mic is denied or `startSession` fails, you get an unhandled rejection and the UI shows nothing. `onError` only logs to the console. No webhook. | An HMAC-verified, idempotent post-call webhook, and UI states for mic denied, connecting, errors, disconnect and limit reached. | Days 5, 7 |
 | Quality | Zod is installed, and the shared schema in `lib/questions.ts` validates `questions.json` (done on Day 1). No tests, no `test` or `typecheck` script, no CI. | Add `bun test` suites and a GitHub Actions workflow (install, typecheck, lint, test). | Day 8 |
@@ -40,4 +40,7 @@ These were raised on Day 0, and the revised plan handles them:
 
 ## Plan risks still open
 
-Day 2: the server must validate category against the known ids with Zod and reject anything else, because dynamic variables are inserted into the system prompt (prompt-injection risk). Also: the system prompt is pasted into the ElevenLabs dashboard by hand, so it can drift from the repo.
+- Day 2 (closed): the token route validates `category` with a Zod enum of the known ids (`CategoryIdSchema`) and returns 400 for anything else.
+- The system prompt is pasted into the ElevenLabs dashboard by hand, so it can drift from the repo.
+- Day 2: `@clerk/nextjs` 7 has no implicit keyless mode. Without Clerk keys, `proxy.ts` throws and every route returns 500, so `.env.local` needs keys (`npx clerk@latest init` writes dev keys).
+- Day 5: the webhook should link through `session_id`. The client doesn't pass it as a dynamic variable yet; only `category` is passed.

@@ -1,0 +1,36 @@
+// Interview sessions. Users live in Clerk; we store only the Clerk user id.
+// Migrations hold one index Prisma can't express: a partial unique index that
+// allows at most one live (reserved or active) session per user. See
+// prisma/migrations/*_interview_sessions/migration.sql.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum SessionStatus {
+  reserved // token issued, WebRTC not connected yet
+  active // connected (the client called /start)
+  completed // ended normally, or went stale while active
+  failed // ElevenLabs error or never connected; doesn't count toward quota
+  expired // reserved but never started within 10 min; doesn't count
+}
+
+model InterviewSession {
+  id                       String        @id @default(uuid())
+  userId                   String // Clerk user id
+  category                 String
+  status                   SessionStatus @default(reserved)
+  elevenlabsConversationId String?       @unique
+  createdAt                DateTime      @default(now())
+  startedAt                DateTime?
+  endedAt                  DateTime?
+  durationSec              Int?
+
+  @@index([userId, createdAt])
+  @@map("interview_sessions")
+}

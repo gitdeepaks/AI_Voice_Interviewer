@@ -19,3 +19,7 @@ const questions = parsed.data;
 export function getCategoryOptions(): CategoryOption[] {
   return categoryOptions(questions);
 }
+
+// The only values the client may send as `category`. It becomes an ElevenLabs
+// dynamic variable inside the system prompt, so free text is never allowed.
+export const CategoryIdSchema = z.enum(categoryOptions(questions).map((c) => c.id));

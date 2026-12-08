@@ -66,6 +66,13 @@ npx skills add vercel-labs/agent-skills --skill vercel-react-best-practices
 ---
 
 ## Day 2: Private agent + server-side token 🔐
+> **As built (2026-12-08):** Day 2 also shipped the Clerk sign-in and Upstash rate limit from Day 3, and the Prisma + Neon session table and daily quota from Day 4, on one branch (`day-2-private-agent`). Differences from the Day 3–4 text below:
+> - Session statuses are `reserved → active → completed`, plus `failed` and `expired`.
+> - The token route returns **403** when the daily quota is used up and **409** while a session is still live. A partial unique index allows one reserved/active session per user.
+> - Unused reservations expire after 10 min. Active sessions with no `/end` are closed after 15 min.
+> - The client calls `/api/sessions/[id]/start` in `onConnect` and `/end` in `onDisconnect`.
+> - Still open from Days 3–4: set the agent's max call duration to 10 min, and add the `transcripts` / `feedback` tables (they arrive with Days 5–6).
+
 **Prompt:**
 > Make the agent private (enable authentication in the agent's settings; tell me which toggle). Add a Next.js route handler `POST /api/conversation-token` that calls the ElevenLabs API with `ELEVENLABS_API_KEY` (server only) and returns a short-lived conversation token for WebRTC. The client sends `{ category }` in the body. The route validates it with a Zod enum of the category ids from the question bank and returns 400 for anything else, before calling ElevenLabs. The client calls this route and starts the session with the token. Remove the `NEXT_PUBLIC_` agent dependency.
 

@@ -6,12 +6,15 @@ A voice mock-interviewer. The user does a spoken interview with an ElevenLabs Co
 
 ## Stack
 
-- **Next.js 16.4** (App Router, Turbopack, `cacheComponents: true`, `partialPrefetching: true`). React 19.3, TypeScript 5 (strict).
+- **Next.js 16.5** (App Router, Turbopack, `cacheComponents: true`, `partialPrefetching: true`). React 19.3, TypeScript 5 (strict).
 - **Tailwind CSS 4** through `@tailwindcss/turbopack` (configured in `next.config.ts`).
 - **ElevenLabs Agents** via `@elevenlabs/react` (`ConversationProvider` + `useConversation`, `connectionType: "webrtc"`).
 - **Bun** is the package manager and test runner (Bun 1.4, Node 24 is also installed). The lockfile is `bun.lock`.
-- **Zod 4** validates `data/questions.json` (`lib/questions.ts`).
-- Planned (not installed yet): Clerk, Prisma + Neon Postgres, Upstash Redis, Sentry, Vercel.
+- **Zod 4** validates `data/questions.json` (`lib/questions.ts`), request bodies and env vars.
+- **Clerk 7** (`@clerk/nextjs`): bare `clerkMiddleware()` in `proxy.ts`, `auth()` in each route.
+- **Prisma 7.10** + Neon Postgres via `@prisma/adapter-pg`. Client generated to `generated/prisma` (gitignored, `postinstall` runs `prisma generate`). The CLI uses `DIRECT_URL`, the app the pooled `DATABASE_URL`.
+- **Upstash Redis** (`@upstash/ratelimit`) rate-limits the token route.
+- Planned (not installed yet): Sentry, Vercel.
 
 ## Commands
 
@@ -21,23 +24,39 @@ bun run dev                      # dev server on http://localhost:3000
 bun run build                    # production build
 bun run start                    # serve the production build
 bun run lint                     # ESLint (next core-web-vitals + typescript)
-bunx tsc --noEmit                # typecheck (no script yet)
-bun test                         # tests (none yet; added on Day 8)
+bun run typecheck                # tsc --noEmit
+bun test                         # tests; need TEST_DATABASE_URL (a Neon test branch) in .env.local
+bun run db:test:migrate          # apply migrations to the test branch
+bun run db:migrate               # prisma migrate dev (uses DIRECT_URL)
 bun run build-prompt             # print the interviewer system prompt (| pbcopy to copy it)
 ```
 
 ## Layout
 
 ```
+proxy.ts              clerkMiddleware() (Next 16's middleware.ts)
 app/
-  layout.tsx          root layout, Geist fonts
-  page.tsx            home page (server component), passes category ids/labels to <Interview />
-  interview.tsx       client component: category picker, mic permission, ElevenLabs session
+  layout.tsx          root layout, ClerkProvider, sign-in header
+  page.tsx            home page (server component): <Interview /> when signed in
+  interview.tsx       client component: picker, mic, token fetch, ElevenLabs WebRTC session
+  api/conversation-token/route.ts   POST: auth -> body -> rate limit -> quota -> ElevenLabs token
+  api/sessions/[id]/start/route.ts  POST: reserved -> active (onConnect)
+  api/sessions/[id]/end/route.ts    POST: active -> completed, reserved -> failed (onDisconnect)
   globals.css         Tailwind entry
 lib/
   questions.ts        Zod question schema, category helpers, buildInterviewerPrompt()
                       (pure: no data, no server-only, so scripts and tests can import it)
-  questions.server.ts server-only loader: validates questions.json, exposes category options
+  questions.server.ts server-only loader: validates questions.json, category options, CategoryIdSchema
+  env.server.ts       Zod-validated server env (lazy)
+  db.server.ts        shared PrismaClient
+  sessions.server.ts  session lifecycle + daily quota (one transaction, advisory lock)
+  rate-limit.server.ts Upstash token bucket (fails open if Redis is down)
+  elevenlabs.server.ts conversation token fetch (the only place the API key is used)
+  http.ts             jsonError / readJson helpers
+prisma/
+  schema.prisma       InterviewSession (status: reserved|active|completed|failed|expired)
+  migrations/         includes a hand-written partial unique index: one live session per user
+tests/                bun test: route tests against a real Postgres (Clerk, Redis, fetch mocked)
 data/
   questions.json      question bank: 16 questions, 4 categories
                       (system-design, javascript, ai-engineering, behavioral)
@@ -63,8 +82,9 @@ Each question has `id`, `category`, `difficulty`, `question`, `followUps[]`, `go
 
 ## Next.js 16 notes
 
-- `middleware.ts` is deprecated and renamed to **`proxy.ts`** (same functionality, export named `proxy`). Clerk's `clerkMiddleware()` goes in `proxy.ts`. See `node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md`.
-- `cacheComponents` is on, so pages that read request data (`auth()`, `cookies()`, `headers()`) need a `<Suspense>` boundary or `await connection()`. Read `node_modules/next/dist/docs/01-app/01-getting-started/` before you add a dynamic page.
+- `middleware.ts` is deprecated and renamed to **`proxy.ts`** (same functionality, export named `proxy`). Clerk's `clerkMiddleware()` goes in `proxy.ts`. See `node_modules/next/dist/docs/app/getting-started/proxy.md`.
+- `cacheComponents` is on, so pages that read request data (`auth()`, `cookies()`, `headers()`) need a `<Suspense>` boundary or `await connection()`. Read `node_modules/next/dist/docs/app/getting-started/` before you add a dynamic page.
+- With `cacheComponents` on, route handlers must **not** `export const runtime` (the build fails). Node.js is the default.
 - `after()` (from `next/server`) runs work after the response is sent. Use it for the post-webhook feedback job.
 - Route handlers live in `app/**/route.ts`. Read webhook bodies with `await request.text()` so the HMAC is checked against the raw bytes.
 
